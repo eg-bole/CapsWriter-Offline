@@ -23,9 +23,9 @@ from core.ui import (
     toast_stream,
     ToastMessage,
     ToastMessageManager,
-    ToastMessageManager,
     enable_min_to_tray,
     stop_tray,
+    StatusIndicator,
 )
 
 # 4. 导出菜单处理器（供 Startup 使用）
@@ -41,6 +41,7 @@ __all__ = [
     'ToastMessageManager',
     'enable_min_to_tray',
     'stop_tray',
+    'StatusIndicator',
     'on_add_hotword',
     'on_edit_context',
 ]

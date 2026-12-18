@@ -12,6 +12,7 @@ from threading import Event
 from typing import TYPE_CHECKING, Optional
 
 from . import logger
+from config_client import ClientConfig as Config
 from core.tools.my_status import Status
  
 if TYPE_CHECKING:
@@ -87,6 +88,14 @@ class ShortcutTask:
         # 更新录音状态
         self.state.start_recording(self.recording_start_time)
 
+        # 触发悬浮状态胶囊（延迟略小于/等于快捷键阈值，避免短按切换大小写闪烁）
+        indicator = getattr(self.app, 'indicator', None)
+        if indicator is not None:
+            thresh = float(getattr(self, 'threshold', getattr(Config, 'threshold', 0.3)))
+            pill_delay = max(0.0, min(float(getattr(Config, 'status_pill_delay', 0.25)), thresh))
+            ws_connected = bool(getattr(getattr(self.app, 'ws', None), 'is_connected', False))
+            indicator.on_recording_start(connected=ws_connected, delay=pill_delay)
+
         # 异步预采集屏幕上下文（延迟略小于/等于阈值，避免短按触发）
         if getattr(self.app, 'llm', None) is not None:
             thresh = float(getattr(self, 'threshold', 0.3))
@@ -109,6 +118,9 @@ class ShortcutTask:
 
         self.is_recording = False
         self.state.stop_recording()
+        indicator = getattr(self.app, 'indicator', None)
+        if indicator is not None:
+            indicator.on_recording_cancel()
         if getattr(self.app, 'llm', None) is not None:
             self.app.llm.on_recording_cancel(self.recording_start_time)
         self._status.stop()
@@ -122,8 +134,10 @@ class ShortcutTask:
 
         self.is_recording = False
         self.state.stop_recording()
-        if getattr(self.app, 'llm', None) is not None:
-            self.app.llm.on_recording_cancel(self.recording_start_time)
+        indicator = getattr(self.app, 'indicator', None)
+        if indicator is not None:
+            ws_connected = bool(getattr(getattr(self.app, 'ws', None), 'is_connected', False))
+            indicator.on_recording_finish(connected=ws_connected)
         self._status.stop()
 
         asyncio.run_coroutine_threadsafe(

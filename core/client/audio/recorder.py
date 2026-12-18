@@ -66,17 +66,22 @@ class AudioRecorder:
     
     async def _send_message(self, message: AudioMessage) -> None:
         """发送消息到服务端"""
+        indicator = getattr(self.app, 'indicator', None)
         if not self._ws_manager.is_connected:
             if message.is_final:
                 self.state.pop_audio_file(message.task_id)
                 console.print('    服务端未连接，无法发送\n')
                 logger.warning("服务端未连接，无法发送音频数据")
+                if indicator is not None:
+                    indicator.on_error("未连接服务")
             return
         
         # 使用 WebSocketManager 发送协议消息
         success = await self._ws_manager.send(message)
         if not success and message.is_final:
             self.state.pop_audio_file(message.task_id)
+            if indicator is not None:
+                indicator.on_error("发送失败")
             # 具体错误日志由 WebSocketManager 记录
     
     async def record_and_send(self) -> None:

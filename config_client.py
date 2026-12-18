@@ -63,6 +63,12 @@ class ClientConfig:
 
     enable_tray = True          # 客户端默认启用托盘图标功能
 
+    # 悬浮状态提示胶囊（仅 Windows）
+    status_pill = True                  # 是否启用悬浮状态小胶囊（录音中 / 识别中 / 润色中 / 断连）
+    status_pill_position = 'bottom'     # 悬浮位置：'bottom'（底部居中）, 'top'（顶部居中）, 'bottom_right'（右下角）
+    status_pill_delay = 0.25            # 按下快捷键后延迟显示秒数（避免短按 CapsLock 切大小写闪烁）
+    status_pill_margin = 28             # 距屏幕工作区边缘的逻辑像素距离
+
     # 日志配置
     log_level = 'DEBUG'          # 日志级别：'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'
 

@@ -32,6 +32,7 @@ from .hotword.manager import HotwordManager
 from .llm.llm_handler import LLMHandler
 from .output.text_output import TextOutput
 from .diary.diary_writer import DiaryWriter
+from .ui import StatusIndicator
 from core.tools.empty_working_set import empty_current_working_set
 from platform import system
 
@@ -71,6 +72,11 @@ class CapsWriterClient:
         # 初始化各管理器
         self.ws = WebSocketManager(self)
         self.tray = TrayManager(self)
+        self.indicator = StatusIndicator(
+            enabled=getattr(Config, 'status_pill', True),
+            position=getattr(Config, 'status_pill_position', 'bottom'),
+            margin=getattr(Config, 'status_pill_margin', 28),
+        )
 
         # 实例化硬件资源管理组件
         self.stream = AudioStreamManager(self)
@@ -91,8 +97,12 @@ class CapsWriterClient:
         self.shortcut.stop()
         self.stream.stop()
 
-        # 2. 托盘资源
+        # 2. 托盘与状态胶囊资源
         self.tray.stop()
+        try:
+            self.indicator.stop()
+        except Exception as e:
+            logger.debug(f"停止状态胶囊时发生错误: {e}")
 
         # 3. 关闭监控
         self.hotword.stop()

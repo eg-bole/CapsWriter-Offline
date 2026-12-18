@@ -175,6 +175,9 @@ class ResultProcessor:
                     break
 
             console.print(f'[bold red]已断开服务端连接[/bold red]\n')
+            indicator = getattr(self.app, 'indicator', None)
+            if indicator is not None:
+                indicator.on_disconnected()
             self._cleanup()
             
 
@@ -270,16 +273,23 @@ class ResultProcessor:
 
         # LLM 处理和输出
         llm_result = None
-        if Config.llm_enabled:
-            llm_result = await self.app.llm.process_and_output(
-                text,
-                paste=paste,
-                matched_hotwords=potential_hotwords  # 传递上下文热词给 LLM
-            )
-        else:
-            await self.output.output(text, paste=paste)
-            self.state.set_output_text(text)
-            broadcast_output_udp(text)
+        indicator = getattr(self.app, 'indicator', None)
+        try:
+            if Config.llm_enabled:
+                llm_result = await self.app.llm.process_and_output(
+                    text,
+                    paste=paste,
+                    matched_hotwords=potential_hotwords  # 传递上下文热词给 LLM
+                )
+            else:
+                if indicator is not None:
+                    indicator.on_done()
+                await self.output.output(text, paste=paste)
+                self.state.set_output_text(text)
+                broadcast_output_udp(text)
+        finally:
+            if indicator is not None:
+                indicator.on_done()
 
         # 保存录音与写入 md 文件
         file_audio = None

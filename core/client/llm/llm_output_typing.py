@@ -37,8 +37,16 @@ async def handle_typing_mode(handler, text: str, paste: bool = None, matched_hot
             return await _process_streaming(handler, role_config, content, matched_hotwords)
 
     except Exception as e:
+        from .llm_exceptions import TimeoutErrorWrapper
+        indicator = getattr(getattr(handler, 'app', None), 'indicator', None)
         result_text, _ = handle_llm_error(e, content, role_config.name if role_config else "LLM")
         result_text = TextOutput.strip_punc(result_text)
+        if indicator is not None:
+            if result_text:
+                err_msg = "润色超时，已输出原文" if isinstance(e, TimeoutErrorWrapper) else "润色失败，已输出原文"
+                indicator.on_error(err_msg, duration=2.2)
+            else:
+                indicator.on_done()
         await output_text(result_text, paste)
         return (result_text, 0, 0.0)
 
@@ -48,6 +56,9 @@ async def _process_paste(handler, role_config, content, matched_hotwords) -> tup
     polished_text, token_count, gen_time = await to_thread(
         handler.process, role_config, content, matched_hotwords, None
     )
+    indicator = getattr(getattr(handler, 'app', None), 'indicator', None)
+    if indicator is not None:
+        indicator.on_done()
     if handler.monitor.should_stop():
         return ("", 0, 0.0)
 
@@ -60,9 +71,11 @@ async def _process_streaming(handler, role_config, content, matched_hotwords) ->
     """处理流式打字模式：边生成边模拟按键打字"""
     chunks = []
     pending_buffer = ""
+    pill_hidden = False
+    indicator = getattr(getattr(handler, 'app', None), 'indicator', None)
 
     def stream_write_chunk(chunk: str):
-        nonlocal pending_buffer
+        nonlocal pending_buffer, pill_hidden
         if not chunk: return
         chunks.append(chunk)
 
@@ -84,6 +97,9 @@ async def _process_streaming(handler, role_config, content, matched_hotwords) ->
             trailing = full_current
 
         if content_to_write:
+            if not pill_hidden and indicator is not None:
+                indicator.on_done()
+                pill_hidden = True
             logger.debug(f"output_text: keyboard.write '{content_to_write}'")
             keyboard.write(content_to_write)
             pending_buffer = trailing
@@ -94,6 +110,10 @@ async def _process_streaming(handler, role_config, content, matched_hotwords) ->
     polished_text, token_count, gen_time = await to_thread(
         handler.process, role_config, content, matched_hotwords, stream_write_chunk
     )
+
+    if not pill_hidden and indicator is not None:
+        indicator.on_done()
+        pill_hidden = True
 
     # 阻塞，直到正常结束，或用户按下 ESC
     if handler.monitor.should_stop():

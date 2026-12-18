@@ -76,6 +76,14 @@ class AudioStreamManager:
         if not self.state.recording:
             return
 
+        indicator = getattr(self.app, 'indicator', None)
+        if indicator is not None:
+            try:
+                rms = float(np.sqrt(np.mean(indata * indata)))
+                indicator.update_audio_level(rms)
+            except Exception:
+                pass
+
         import asyncio
 
         # 将数据放入队列

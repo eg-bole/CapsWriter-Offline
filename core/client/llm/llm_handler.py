@@ -257,11 +257,15 @@ class LLMHandler:
         # 重置中断标志
         self.monitor.reset()
         
+        indicator = getattr(self.app, 'indicator', None)
+
         # 1. 角色检测
         role_config, content = self.detect_role(text)
 
         # 2. 如果不匹配任何需要处理的角色
         if not role_config:
+            if indicator is not None:
+                indicator.on_done()
 
             # 打字输出
             await output_text(text, paste)
@@ -273,12 +277,19 @@ class LLMHandler:
             return LLMResult(result=text, role_name=None, processed=False, 
                                 token_count=0, polish_time=0, input_text=text)
 
+        # 3. 通知胶囊进入润色中状态
+        if indicator is not None:
+            indicator.on_polishing_start(role_config.display_name or '')
 
         # 4. 根据输出模式分发处理
-        if role_config.output_mode == 'toast':
-            result, token_count, gen_time = await handle_toast_mode(self, text, role_config, matched_hotwords, content)
-        else: # typing
-            result, token_count, gen_time = await handle_typing_mode(self, text, paste, matched_hotwords, role_config, content)
+        try:
+            if role_config.output_mode == 'toast':
+                result, token_count, gen_time = await handle_toast_mode(self, text, role_config, matched_hotwords, content)
+            else: # typing
+                result, token_count, gen_time = await handle_typing_mode(self, text, paste, matched_hotwords, role_config, content)
+        finally:
+            if indicator is not None:
+                indicator.on_done()
 
         # 5. 后置处理
         # 更新全局状态（即便是中断了，也记录已经输出的部分）

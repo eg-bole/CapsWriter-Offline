@@ -27,8 +27,9 @@ class MicRunner:
 
     def start_resources(self):
         """初始化麦克风模式特有资源 (音频硬件、快捷键、UI 托盘)"""
-        # 1. 托盘
+        # 1. 托盘与悬浮状态胶囊
         self.tray_manager.start()
+        self.app.indicator.start()
 
         # 2. UI 提示
         TipsDisplay.show_mic_tips()

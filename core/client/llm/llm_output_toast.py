@@ -55,7 +55,14 @@ async def handle_toast_mode(handler, text: str, role_config=None, matched_hotwor
             return ("", 0, 0.0)
 
         chunks = []
+        pill_hidden = False
+        indicator = getattr(getattr(handler, 'app', None), 'indicator', None)
+
         def stream_toast_chunk(chunk: str):
+            nonlocal pill_hidden
+            if not pill_hidden and indicator is not None:
+                indicator.on_done()
+                pill_hidden = True
             chunks.append(chunk)
             toast_manager.update_toast(msg_id, ''.join(chunks))
 
@@ -63,6 +70,10 @@ async def handle_toast_mode(handler, text: str, role_config=None, matched_hotwor
         polished_text, token_count, gen_time = await to_thread(
             handler.process, role_config, content, matched_hotwords, stream_toast_chunk
         )
+
+        if not pill_hidden and indicator is not None:
+            indicator.on_done()
+            pill_hidden = True
 
         if handler.monitor.should_stop():
             toast_manager.close_toast(msg_id)
@@ -75,9 +86,12 @@ async def handle_toast_mode(handler, text: str, role_config=None, matched_hotwor
         if msg_id: toast_manager.close_toast(msg_id)
         
         from .llm_error_handler import handle_llm_error, should_fallback_to_original
-        role_name = role_config.name or RoleConfig.DEFAULT_ROLE_NAME
+        indicator = getattr(getattr(handler, 'app', None), 'indicator', None)
+        role_name = role_config.name or '默认'
 
         if should_fallback_to_original(e):
+            if indicator is not None:
+                indicator.on_error("润色失败，已输出原文", duration=2.2)
             result_text, _ = handle_llm_error(e, content, role_name)
             result_text = TextOutput.strip_punc(result_text)
             
@@ -86,6 +100,8 @@ async def handle_toast_mode(handler, text: str, role_config=None, matched_hotwor
             await output_text(result_text, Config.paste)
             return (result_text, 0, 0.0)
         else:
+            if indicator is not None:
+                indicator.on_done()
             from .llm_error_handler import show_error_notification
             show_error_notification(e, role_name)
             return ("", 0, 0.0)
