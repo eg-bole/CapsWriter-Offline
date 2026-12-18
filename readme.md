@@ -1,4 +1,13 @@
-# CapsWriter-Offline
+# CapsWriter-Offline (Enhanced Fork)
+
+> 本仓库基于 [HaujetZhao/CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline) 公开 Fork 维护，在保留原版全部离线语音输入能力的基础上，新增 **悬浮状态小胶囊** 与 **屏幕上下文感知（UIA + RapidOCR）**。详细说明请见 [增强功能说明](docs/增强功能说明.md)。
+
+### 🚀 本增强版新增特性
+
+- **悬浮状态小胶囊**（[status_indicator.py](core/ui/status_indicator.py)）：纯 Win32 分层窗口（`UpdateLayeredWindow` + `PIL` 2x 超采样渲染），**不抢焦点、鼠标全穿透、零新依赖、多屏 DPI 自适应**；支持区分「录音中（带实时音量柱）/ 识别中 / 润色中 / 异常断连」，短按 `CapsLock` 不闪烁，出字即消失。
+- **屏幕上下文感知**（[llm_screen_context.py](core/client/llm/llm_screen_context.py)）：在按住说话期间异步采集「活动窗口标题 + UIA 焦点输入框 + RapidOCR 窗口可见文字」供 LLM 同音字与专有名词纠错，内置密码框跳过与隐私黑名单机制。
+
+---
 
 ![demo](assets/demo.png)
 
@@ -41,6 +50,7 @@
 | Qwen3-ASR-1.7B | 4.0s | 1.0s |
 
 详细功能说明请参考 [`docs/`](docs/) 目录：
+- [增强功能说明](docs/增强功能说明.md) — 悬浮状态小胶囊、屏幕上下文感知（UIA + RapidOCR）
 - [环境依赖安装说明](docs/环境依赖安装说明.md) — VC++ 运行库、FFmpeg 安装
 - [热词功能如何使用](docs/热词功能如何使用.md) — 热词替换、规则替换、自定义短语
 - [角色功能如何使用](docs/角色功能如何使用.md) — LLM 角色配置、输出模式、创建新角色
