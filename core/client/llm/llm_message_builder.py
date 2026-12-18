@@ -37,7 +37,8 @@ class MessageBuilder:
         context_manager: Any = None,
         image_data: Optional[str] = None,
         hotwords: Optional[List[Tuple[str, float]]] = None,
-        selection_text: str = ""
+        selection_text: str = "",
+        screen_context: str = ""
     ) -> List[Dict]:
         """
         构建 LLM 请求消息
@@ -86,7 +87,12 @@ class MessageBuilder:
                 logger.error(f"[ERROR] hotwords details: {[(type(hw), hw) for hw in hotwords[:5]]}")
                 raise
 
-        # 3.2 选中文字
+        # 3.2 屏幕上下文（仅作纠错参考）
+        if screen_context:
+            context_parts.append(f"{role_config.prompt_prefix_screen_context}{screen_context}")
+            logger.debug(f"[消息构建] 已添加屏幕上下文 ({len(screen_context)} 字)")
+
+        # 3.3 选中文字
         if selection_text:
              context_parts.append(f"{role_config.prompt_prefix_selection}{selection_text}")
              logger.debug(f"[消息构建] 已添加选中文字")

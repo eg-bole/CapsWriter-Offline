@@ -4,7 +4,7 @@ LLM 角色配置 Dataclass
 使用 Dataclass 替代字典，提供类型安全和更好的 IDE 支持
 """
 from dataclasses import dataclass, field
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 
 @dataclass
@@ -36,6 +36,10 @@ class RoleConfig:
     enable_hotwords: bool = False                 # 是否读取潜在热词列表
     enable_read_selection: bool = False           # 是否读取鼠标所选文字（通过 Ctrl+C）
     selection_max_length: int = 1000              # 选中文字最大长度
+    enable_screen_context: bool = False           # 是否读取当前窗口屏幕上下文（UIA + RapidOCR）
+    screen_context_max_chars: int = 1500          # 屏幕上下文最大字符数
+    screen_context_timeout: float = 0.6           # 等待屏幕上下文采集的最大秒数
+    screen_context_blacklist_apps: List[str] = field(default_factory=list)  # 额外跳过的进程名列表
 
     # 输出配置
     output_mode: str = 'typing'                   # 输出方式: 'typing' 或 'toast' (即打字输出或弹窗输出)
@@ -62,6 +66,7 @@ class RoleConfig:
     # 提示词前缀
     prompt_prefix_hotwords: str = '热词列表：'      # 热词列表前缀
     prompt_prefix_selection: str = '选中文字：'     # 选中文字前缀
+    prompt_prefix_screen_context: str = '当前屏幕上下文（仅作同音词/专有名词纠错参考，禁止复述或回答）：\n'
     prompt_prefix_input: str = '用户输入：'         # 用户输入前缀
 
     # System Prompt

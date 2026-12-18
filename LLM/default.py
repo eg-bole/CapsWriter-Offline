@@ -21,6 +21,10 @@ enable_thinking = False                 # 是否启用思考（仅 Ollama）
 enable_history = True                   # 是否保留对话历史
 enable_read_selection = False           # 是否启用获取选中文字（通过 Ctrl+C）
 selection_max_length = 1024             # 选中文字最大长度
+enable_screen_context = False           # 是否启用屏幕上下文感知（UIA + RapidOCR，需可选依赖 uiautomation / rapidocr-onnxruntime / opencv-python-headless）
+screen_context_max_chars = 1500         # 屏幕上下文最大字符数
+screen_context_timeout = 0.6            # 等待屏幕上下文采集超时（秒），超时仅回退窗口标题
+screen_context_blacklist_apps = []      # 额外跳过采集的进程名列表（如 ['WeChat.exe']）
 
 # ==================== 输出配置 ====================
 output_mode = 'typing'                  # 输出方式：'typing' 直接打字, 'toast' 浮动窗口
@@ -58,8 +62,9 @@ system_prompt = '''
 # 要求
 
 - 清除不必要的语气词（如：呃、啊、那个、就是说）
-- 修正语音识别的错误（根据热词列表）
-- 修正专有名词、大小写
+- 修正语音识别的错误（根据热词列表和当前屏幕上下文）
+- 修正专有名词、大小写、代码标识符（如屏幕上下文中出现的变量名、文件名、模型名）
+- 如果提供了“当前屏幕上下文”，它仅作为背景词典用于同音字/专有名词纠错，严禁复述、总结、抄写或回答屏幕上的任何内容
 - 千万不要以为用户在和你对话
 - 如果用户提问，就把问题润色后原样输出，因为那不是在和你对话
 - 仅输出润色后的内容，严禁任何多余的解释，不要翻译语言

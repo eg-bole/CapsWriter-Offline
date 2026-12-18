@@ -87,6 +87,12 @@ class ShortcutTask:
         # 更新录音状态
         self.state.start_recording(self.recording_start_time)
 
+        # 异步预采集屏幕上下文（延迟略小于/等于阈值，避免短按触发）
+        if getattr(self.app, 'llm', None) is not None:
+            thresh = float(getattr(self, 'threshold', 0.3))
+            delay = max(0.15, min(thresh, 0.25))
+            self.app.llm.on_recording_start(self.recording_start_time, delay=delay)
+
         # 打印动画：正在录音
         self._status.start()
 
@@ -103,6 +109,8 @@ class ShortcutTask:
 
         self.is_recording = False
         self.state.stop_recording()
+        if getattr(self.app, 'llm', None) is not None:
+            self.app.llm.on_recording_cancel(self.recording_start_time)
         self._status.stop()
 
         self.task.cancel()
@@ -114,6 +122,8 @@ class ShortcutTask:
 
         self.is_recording = False
         self.state.stop_recording()
+        if getattr(self.app, 'llm', None) is not None:
+            self.app.llm.on_recording_cancel(self.recording_start_time)
         self._status.stop()
 
         asyncio.run_coroutine_threadsafe(

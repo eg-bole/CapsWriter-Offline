@@ -20,6 +20,7 @@ from .llm_message_builder import MessageBuilder
 from .llm_role_detector import RoleDetector
 from .llm_processor import LLMProcessor
 from .llm_get_selection import get_selected_text, record_selection_usage
+from .llm_screen_context import ScreenContextManager, DEFAULT_BLACKLIST_APPS
 from . import logger
 from .llm_stop_monitor import StopMonitor
 from core.client.udp.udp_broadcaster import broadcast_output_udp
@@ -80,6 +81,9 @@ class LLMHandler:
         # 中断按键监控
         self.monitor = StopMonitor()
 
+        # 屏幕上下文异步采集器（UIA + RapidOCR）
+        self.screen_context = ScreenContextManager(max_side=1280)
+
     def start(self):
         """启动 LLM 系统的子服务监控"""
         self.watcher.start()
@@ -90,7 +94,34 @@ class LLMHandler:
         """停止 LLM 系统的子服务监控"""
         self.watcher.stop()
         self.monitor.stop()
+        self.screen_context.stop()
         logger.debug("LLM 系统子服务已停止")
+
+    def has_screen_context_enabled(self) -> bool:
+        return any(
+            getattr(rc, 'enabled', False) and getattr(rc, 'enable_screen_context', False)
+            for rc in self.roles.values()
+        )
+
+    def on_recording_start(self, session_id: float, delay: float = 0.25) -> None:
+        """录音开始时异步触发屏幕上下文采集（仅在有启用角色时执行）。"""
+        if not self.has_screen_context_enabled():
+            return
+        max_chars = max(
+            (getattr(rc, 'screen_context_max_chars', 1500)
+             for rc in self.roles.values()
+             if getattr(rc, 'enabled', False) and getattr(rc, 'enable_screen_context', False)),
+            default=1500,
+        )
+        self.screen_context.schedule_capture(
+            session_id=session_id,
+            delay=delay,
+            max_chars=max_chars,
+        )
+
+    def on_recording_cancel(self, session_id: float) -> None:
+        """短按取消录音时取消未启动的屏幕采集。"""
+        self.screen_context.cancel_capture(session_id)
 
     def _init_context_managers(self):
         """为启用了历史的角色创建上下文管理器"""
@@ -171,12 +202,27 @@ class LLMHandler:
         
         # 获取选中文字（如果启用）
         selection_text = get_selected_text(role_config, self.app.state)
+
+        # 获取屏幕上下文（如果启用）
+        screen_context = ""
+        if getattr(role_config, 'enable_screen_context', False):
+            extra_bl = getattr(role_config, 'screen_context_blacklist_apps', None) or []
+            merged_bl = set(DEFAULT_BLACKLIST_APPS) | {a.lower() for a in extra_bl}
+            screen_context = self.screen_context.get_context(
+                timeout=getattr(role_config, 'screen_context_timeout', 0.6),
+                max_chars=getattr(role_config, 'screen_context_max_chars', 1500),
+                blacklist_apps=merged_bl,
+                consume=True,
+            )
+        else:
+            self.screen_context.cancel_capture()
         
         # 构建消息
         messages = self.message_builder.build_messages(
             role_config, content, context_manager,
             hotwords=matched_hotwords,
-            selection_text=selection_text
+            selection_text=selection_text,
+            screen_context=screen_context,
         )
         
         # 使用 LLM 处理引擎执行请求
