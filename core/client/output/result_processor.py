@@ -224,6 +224,21 @@ class ResultProcessor:
         text = self.hotword.get_rule_corrector().substitute(text)
         hotword_elapsed = time.monotonic() - hotword_start
 
+        # 识别结果为空（如静音、底噪过小或断麦空音频）时，直接跳过 LLM 润色与输出
+        if not text or not text.strip():
+            logger.info("识别结果为空，跳过输出与 LLM 润色")
+            console.print(f'    转录时延：{delay:.2f}s  [dim]（识别结果为空，已跳过）[/dim]\n')
+            unused_path = self.state.pop_audio_file(message.task_id)
+            if unused_path and unused_path.exists():
+                try:
+                    unused_path.unlink()
+                except Exception:
+                    pass
+            indicator = getattr(self.app, 'indicator', None)
+            if indicator is not None:
+                indicator.on_done()
+            return
+
         # 保存最近一次识别结果
         self.state.last_recognition_text = text
 

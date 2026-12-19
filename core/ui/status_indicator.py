@@ -319,6 +319,7 @@ class StatusIndicator:
         self._generation: int = 0
         self._pending_show_at: float = 0.0
         self._pending_connected: bool = True
+        self._pending_mic_ready: bool = True
         self._watchdog_at: float = 0.0
         self._auto_hide_at: float = 0.0
         self._error_text: str = ""
@@ -387,7 +388,12 @@ class StatusIndicator:
     # 外部业务状态钩子（线程安全、非阻塞）
     # ------------------------------------------------------------
 
-    def on_recording_start(self, connected: bool = True, delay: float = 0.25) -> None:
+    def on_recording_start(
+        self,
+        connected: bool = True,
+        delay: float = 0.25,
+        mic_ready: bool = True,
+    ) -> None:
         """快捷键按下，开始录音（可配置延迟显示以避免短按闪烁）"""
         if not self.enabled:
             return
@@ -403,17 +409,22 @@ class StatusIndicator:
             self._error_from_recording = False
 
             if delay <= 0:
-                if connected:
-                    self._state = IndicatorState.RECORDING
-                    self._error_text = ""
-                else:
+                if not connected:
                     self._state = IndicatorState.ERROR
                     self._error_text = "未连接服务"
                     self._error_from_recording = True
+                elif not mic_ready:
+                    self._state = IndicatorState.ERROR
+                    self._error_text = "麦克风未就绪，重连中"
+                    self._error_from_recording = True
+                else:
+                    self._state = IndicatorState.RECORDING
+                    self._error_text = ""
             else:
                 self._state = IndicatorState.RECORDING_PENDING
                 self._pending_show_at = now + float(delay)
                 self._pending_connected = bool(connected)
+                self._pending_mic_ready = bool(mic_ready)
                 self._error_text = ""
         self._notify_ui()
 
@@ -436,7 +447,7 @@ class StatusIndicator:
         if changed:
             self._notify_ui()
 
-    def on_recording_finish(self, connected: bool = True) -> None:
+    def on_recording_finish(self, connected: bool = True, mic_ready: bool = True) -> None:
         """松开按键，录音结束，进入等待识别阶段"""
         if not self.enabled:
             return
@@ -448,16 +459,21 @@ class StatusIndicator:
             ):
                 self._audio_level = 0.0
                 self._error_from_recording = False
-                if connected:
-                    self._state = IndicatorState.RECOGNIZING
-                    self._watchdog_at = now + self.RECOGNIZING_TIMEOUT_S
-                    self._auto_hide_at = 0.0
-                    self._error_text = ""
-                else:
+                if not connected:
                     self._state = IndicatorState.ERROR
                     self._error_text = "未连接服务"
                     self._auto_hide_at = now + 2.2
                     self._watchdog_at = 0.0
+                elif not mic_ready:
+                    self._state = IndicatorState.ERROR
+                    self._error_text = "麦克风未就绪，重连中"
+                    self._auto_hide_at = now + 2.5
+                    self._watchdog_at = 0.0
+                else:
+                    self._state = IndicatorState.RECOGNIZING
+                    self._watchdog_at = now + self.RECOGNIZING_TIMEOUT_S
+                    self._auto_hide_at = 0.0
+                    self._error_text = ""
                 changed = True
         if changed:
             self._notify_ui()
@@ -666,13 +682,17 @@ class StatusIndicator:
         with self._lock:
             # 1. 延迟显示期检查
             if self._state == IndicatorState.RECORDING_PENDING and now >= self._pending_show_at:
-                if self._pending_connected:
-                    self._state = IndicatorState.RECORDING
-                    self._error_text = ""
-                else:
+                if not self._pending_connected:
                     self._state = IndicatorState.ERROR
                     self._error_text = "未连接服务"
                     self._error_from_recording = True
+                elif not self._pending_mic_ready:
+                    self._state = IndicatorState.ERROR
+                    self._error_text = "麦克风未就绪，重连中"
+                    self._error_from_recording = True
+                else:
+                    self._state = IndicatorState.RECORDING
+                    self._error_text = ""
 
             # 2. 错误自动隐藏检查
             elif self._state == IndicatorState.ERROR and not self._error_from_recording:

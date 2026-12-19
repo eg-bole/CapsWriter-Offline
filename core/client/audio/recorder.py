@@ -185,7 +185,28 @@ class AudioRecorder:
                     if Config.save_audio and self._file_manager:
                         self._file_manager.finish()
                         logger.debug("完成音频文件写入")
-                    
+
+                    # 若未采集到任何音频数据（例如休眠后麦克风断开），不发送空任务给服务端
+                    if self._duration <= 0.0:
+                        unused_path = self.state.pop_audio_file(self.task_id)
+                        if unused_path and unused_path.exists():
+                            try:
+                                unused_path.unlink()
+                            except Exception:
+                                pass
+                        console.print(f'任务标识：{self.task_id}')
+                        console.print('    [bold yellow]录音时长：0.00s（未采集到音频，已跳过识别）[/bold yellow]\n')
+                        logger.warning(f"录音时长为 0.00s（未采集到音频），跳过发送识别，任务ID: {self.task_id}")
+                        stream = getattr(self.app, 'stream', None)
+                        mic_ready = bool(getattr(stream, 'is_active', True)) if stream is not None else True
+                        if stream is not None and not mic_ready:
+                            stream.ensure_running_async()
+                        indicator = getattr(self.app, 'indicator', None)
+                        if indicator is not None:
+                            err_msg = "未录到音频，正在重连麦克风" if not mic_ready else "未录到音频"
+                            indicator.on_error(err_msg, duration=2.5)
+                        break
+
                     console.print(f'任务标识：{self.task_id}')
                     console.print(f'    录音时长：{self._duration:.2f}s')
                     logger.info(f"录音任务完成，任务ID: {self.task_id}, 时长: {self._duration:.2f}s")

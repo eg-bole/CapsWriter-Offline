@@ -88,18 +88,23 @@ class ShortcutTask:
         # 更新录音状态
         self.state.start_recording(self.recording_start_time)
 
+        # 检查麦克风流状态，若离线立即唤醒后台重连
+        stream = getattr(self.app, 'stream', None)
+        mic_ready = bool(getattr(stream, 'is_active', True)) if stream is not None else True
+        if stream is not None and not mic_ready:
+            stream.ensure_running_async()
+
         # 触发悬浮状态胶囊（延迟略小于/等于快捷键阈值，避免短按切换大小写闪烁）
         indicator = getattr(self.app, 'indicator', None)
         if indicator is not None:
             thresh = float(getattr(self, 'threshold', getattr(Config, 'threshold', 0.3)))
             pill_delay = max(0.0, min(float(getattr(Config, 'status_pill_delay', 0.25)), thresh))
             ws_connected = bool(getattr(getattr(self.app, 'ws', None), 'is_connected', False))
-            indicator.on_recording_start(connected=ws_connected, delay=pill_delay)
+            indicator.on_recording_start(connected=ws_connected, delay=pill_delay, mic_ready=mic_ready)
 
         # 异步预采集屏幕上下文（延迟略小于/等于阈值，避免短按触发）
         if getattr(self.app, 'llm', None) is not None:
-            thresh = float(getattr(self, 'threshold', 0.3))
-            delay = max(0.15, min(thresh, 0.25))
+            delay = max(0.15, min(float(self.threshold), 0.25))
             self.app.llm.on_recording_start(self.recording_start_time, delay=delay)
 
         # 打印动画：正在录音
@@ -136,8 +141,10 @@ class ShortcutTask:
         self.state.stop_recording()
         indicator = getattr(self.app, 'indicator', None)
         if indicator is not None:
+            stream = getattr(self.app, 'stream', None)
+            mic_ready = bool(getattr(stream, 'is_active', True)) if stream is not None else True
             ws_connected = bool(getattr(getattr(self.app, 'ws', None), 'is_connected', False))
-            indicator.on_recording_finish(connected=ws_connected)
+            indicator.on_recording_finish(connected=ws_connected, mic_ready=mic_ready)
         self._status.stop()
 
         asyncio.run_coroutine_threadsafe(
