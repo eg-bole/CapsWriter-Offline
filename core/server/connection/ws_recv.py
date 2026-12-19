@@ -17,6 +17,7 @@ from config_server import ServerConfig as Config
 from core.protocol import AudioMessage
 from core.constants import AudioFormat
 from core.tools.my_status import Status
+from .chunker import find_mic_chunk_cut
 from .. import logger
 
 
@@ -92,33 +93,78 @@ async def message_handler(websocket, msg: AudioMessage, cache: AudioCache, app) 
                 console.print('正在接收音频文件...')
                 logger.info(f"开始接收音频文件，任务ID: {msg.task_id}")
 
-            # 若缓冲已达到分段阈值，将片段作为任务提交
-            segment_bytes = AudioFormat.seconds_to_bytes(msg.seg_duration + msg.seg_overlap)
-            stride_bytes = AudioFormat.seconds_to_bytes(msg.seg_duration)
-
-            while cache.duration >= seg_threshold:
-                segment_data = cache.chunks[:segment_bytes]
-                cache.chunks = cache.chunks[stride_bytes:]
-
-                task = Task(
-                    type=msg.source,
-                    data=segment_data,
-                    offset=cache.offset,
-                    task_id=msg.task_id,
-                    socket_id=socket_id,
-                    overlap=msg.seg_overlap,
-                    is_final=False,
-                    time_start=msg.time_start,
-                    time_submit=time.time(),
-                    context=msg.context,
-                    language=msg.language,
+            # 若为麦克风且启用伪流式停顿切段：满 min_duration 后检测自然停顿或达 max_duration 兜底切段
+            use_vad_chunk = (
+                msg.source == 'mic'
+                and bool(getattr(Config, 'mic_vad_chunking', False))
+            )
+            if use_vad_chunk:
+                min_dur = float(getattr(Config, 'mic_vad_min_duration', 5.0))
+                max_dur = float(getattr(Config, 'mic_vad_max_duration', 14.0))
+                # 严格保证不超过客户端传来的分段兜底上限
+                max_dur = min(max_dur, float(msg.seg_duration))
+                cut = find_mic_chunk_cut(
+                    cache.chunks,
+                    sample_rate=AudioFormat.SAMPLE_RATE,
+                    min_dur=min_dur,
+                    max_dur=max_dur,
+                    silence_dur=float(getattr(Config, 'mic_vad_silence_duration', 0.35)),
+                    silence_ratio=float(getattr(Config, 'mic_vad_silence_ratio', 0.22)),
+                    abs_silence_rms=float(getattr(Config, 'mic_vad_abs_silence_rms', 0.008)),
+                    pause_overlap=float(getattr(Config, 'mic_vad_overlap', 0.5)),
+                    force_overlap=min(float(msg.seg_overlap), 2.0),
                 )
-                cache.offset += msg.seg_duration
-                queue_in.put(task)
-                logger.debug(
-                    f"提交音频片段，任务ID: {msg.task_id}, "
-                    f"偏移: {cache.offset}s, 缓冲区: {len(cache.chunks)} bytes"
-                )
+                if cut is not None:
+                    segment_data, remain_data, cut_overlap, cut_stride = cut
+                    cache.chunks = remain_data
+                    task = Task(
+                        type=msg.source,
+                        data=segment_data,
+                        offset=cache.offset,
+                        task_id=msg.task_id,
+                        socket_id=socket_id,
+                        overlap=cut_overlap,
+                        is_final=False,
+                        time_start=msg.time_start,
+                        time_submit=time.time(),
+                        context=msg.context,
+                        language=msg.language,
+                    )
+                    cache.offset += cut_stride
+                    queue_in.put(task)
+                    logger.debug(
+                        f"VAD 伪流式切段提交，任务ID: {msg.task_id}, "
+                        f"段长: {AudioFormat.bytes_to_seconds(len(segment_data)):.2f}s, "
+                        f"重叠: {cut_overlap:.2f}s, 偏移: {cache.offset:.2f}s"
+                    )
+            else:
+                # 原有固定分段逻辑（文件转录或关闭 VAD 切段时使用）
+                segment_bytes = AudioFormat.seconds_to_bytes(msg.seg_duration + msg.seg_overlap)
+                stride_bytes = AudioFormat.seconds_to_bytes(msg.seg_duration)
+
+                while cache.duration >= seg_threshold:
+                    segment_data = cache.chunks[:segment_bytes]
+                    cache.chunks = cache.chunks[stride_bytes:]
+
+                    task = Task(
+                        type=msg.source,
+                        data=segment_data,
+                        offset=cache.offset,
+                        task_id=msg.task_id,
+                        socket_id=socket_id,
+                        overlap=msg.seg_overlap,
+                        is_final=False,
+                        time_start=msg.time_start,
+                        time_submit=time.time(),
+                        context=msg.context,
+                        language=msg.language,
+                    )
+                    cache.offset += msg.seg_duration
+                    queue_in.put(task)
+                    logger.debug(
+                        f"提交音频片段，任务ID: {msg.task_id}, "
+                        f"偏移: {cache.offset}s, 缓冲区: {len(cache.chunks)} bytes"
+                    )
 
         else:  # is_final
             # 打印状态消息

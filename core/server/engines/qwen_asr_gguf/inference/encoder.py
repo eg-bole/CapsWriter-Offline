@@ -119,13 +119,28 @@ def get_feat_extract_output_lengths(input_lengths):
 
 class QwenAudioEncoder:
     """Qwen3 音频编码器 (Split Frontend + Backend)"""
-    def __init__(self, frontend_path: str, backend_path: str, onnx_provider: str = 'CPU', dml_pad_to: int = 30, verbose: bool = True):
+    def __init__(
+        self,
+        frontend_path: str,
+        backend_path: str,
+        onnx_provider: str = 'CPU',
+        dml_pad_to: int = 30,
+        dml_buckets: tuple = (8, 15, 30),
+        verbose: bool = True,
+    ):
         self.verbose = verbose
         self.onnx_provider = onnx_provider.upper()
         self.active_dml = False
         self.dml_pad_to = dml_pad_to
-        # 预计算目标长度：每 1 秒对应 13 帧 hidden_states
-        self.h_target_len = self.dml_pad_to * 13
+
+        # 计算去重排序后的 DML 固定分桶（保留 dml_pad_to 向后兼容）
+        raw_buckets = [int(b) for b in (dml_buckets or ()) if int(b) > 0]
+        if self.dml_pad_to and int(self.dml_pad_to) > 0:
+            raw_buckets.append(int(self.dml_pad_to))
+        self.dml_buckets = tuple(sorted(set(raw_buckets)))
+        # 预计算每个桶的目标帧长度：每 1 秒对应 13 帧 hidden_states
+        self.h_bucket_lens = tuple(b * 13 for b in self.dml_buckets)
+        self.h_target_len = self.h_bucket_lens[-1] if self.h_bucket_lens else 0
         
         # 初始化 ONNX Session Options
         sess_opts = ort.SessionOptions()
@@ -167,11 +182,18 @@ class QwenAudioEncoder:
         except:
             self.input_dtype = np.float32
 
-        # 预热处理
-        if self.dml_pad_to > 0 and self.active_dml:
-            if self.verbose: print(f"--- [Encoder] 正在预热 (固定形状: {self.dml_pad_to}s)... ---")
-            dummy_wav = np.zeros(int(16000 * self.dml_pad_to)).astype(np.float32)
-            _ = self.encode(dummy_wav)
+        # 预热处理（DML 模式下逐桶预热，确保运行期不触发动态 shape 重编译）
+        if self.active_dml and self.dml_buckets:
+            from .. import logger as _enc_logger
+            t_warm = time.perf_counter()
+            for sec in self.dml_buckets:
+                if self.verbose:
+                    print(f"--- [Encoder] 正在预热 DML 桶 ({sec}s)... ---")
+                dummy_wav = np.zeros(int(16000 * sec), dtype=np.float32)
+                _ = self.encode(dummy_wav)
+            _enc_logger.info(
+                f"[Encoder] DML 分桶预热完成: {list(self.dml_buckets)}s, 耗时 {(time.perf_counter() - t_warm):.2f}s"
+            )
         else:
             # 非 DML 模式下，预热一个短音频即可，无需 Padding
             if self.verbose: print(f"--- [Encoder] 正在预热 (非 DML 模式)... ---")
@@ -211,20 +233,28 @@ class QwenAudioEncoder:
         
         return hidden_states
 
+    def _select_target_len(self, seq_len: int) -> int:
+        """选择能容纳 seq_len 的最小 DML 固定桶长度；超出最大桶返回 0（走动态分支）。"""
+        for target in self.h_bucket_lens:
+            if seq_len <= target:
+                return target
+        return 0
+
     def _run_backend(self, hidden_states: np.ndarray) -> np.ndarray:
-        """后端推理流水线：Mask -> Transformer (支持固定形状 Padding)"""
+        """后端推理流水线：Mask -> Transformer (支持 DML 多桶固定形状 Padding)"""
         batch, seq_len, dim = hidden_states.shape
-        
-        # 1. 形状检查与 Padding (仅在 DML 开启时执行)
-        if self.active_dml and seq_len < self.h_target_len:
-            pad_width = self.h_target_len - seq_len
-            # 对 hidden_states 进行零填充 -> (Batch, T_fixed, D)
-            hidden_input = np.pad(hidden_states, ((0,0), (0, pad_width), (0,0)), mode='constant')
-            
-            # 构造 Mask：前 seq_len 为 0 (关注)，后 pad_width 为 -10000.0 (屏蔽)
-            # 维度需要广播到 (Batch, 1, T_fixed, T_fixed)
-            mask = np.zeros((batch, 1, self.h_target_len, self.h_target_len), dtype=self.input_dtype)
-            mask[:, :, :, seq_len:] = -10000.0
+        target_len = self._select_target_len(seq_len) if self.active_dml else 0
+
+        # 1. 形状检查与 Padding (仅在 DML 开启且命中分桶时执行)
+        if target_len > 0 and seq_len <= target_len:
+            pad_width = target_len - seq_len
+            if pad_width > 0:
+                hidden_input = np.pad(hidden_states, ((0, 0), (0, pad_width), (0, 0)), mode='constant')
+                mask = np.zeros((batch, 1, target_len, target_len), dtype=self.input_dtype)
+                mask[:, :, :, seq_len:] = -10000.0
+            else:
+                hidden_input = hidden_states
+                mask = np.zeros((batch, 1, seq_len, seq_len), dtype=self.input_dtype)
         else:
             hidden_input = hidden_states
             mask = np.zeros((batch, 1, seq_len, seq_len), dtype=self.input_dtype)

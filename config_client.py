@@ -72,8 +72,8 @@ class ClientConfig:
     # 日志配置
     log_level = 'DEBUG'          # 日志级别：'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'
 
-    mic_seg_duration = 60       # 麦克风听写时分段长度：60秒
-    mic_seg_overlap = 4         # 麦克风听写时分段重叠：4秒
+    mic_seg_duration = 28       # 麦克风听写兜底分段长度：28秒（对齐 30s DML 桶避免动态重编译）
+    mic_seg_overlap = 2         # 麦克风听写兜底分段重叠：2秒
 
     file_seg_duration = 60      # 转录文件时分段长度
     file_seg_overlap = 4        # 转录文件时分段重叠

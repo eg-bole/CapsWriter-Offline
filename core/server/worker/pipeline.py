@@ -56,6 +56,34 @@ class TaskPipeline:
         except Exception as e:
             logger.warning(f"简单文本拼接失败: {e}")
 
+    def _finalize_result(self, result: Result, task: Task) -> Result:
+        """执行最终格式化、标点同步与统计（支持极短尾片但前序分段已有文本的场景）。"""
+        raw_text = result.text
+        if raw_text:
+            result.text = self.formatter.format(result.text)
+            result.text_accu = self.formatter.format(result.text_accu)
+            console.print(f'  片段拼接：[purple]{raw_text}', soft_wrap=True)
+            console.print(f'  格式化后：[green]{result.text}\n', soft_wrap=True)
+            logger.debug(f'格式调整：{raw_text} --> {result.text}')
+
+            if result.tokens and result.text_accu:
+                result.tokens, result.timestamps = sync_tokens_from_text(
+                    result.tokens, result.timestamps, result.text_accu
+                )
+
+            if not result.tokens and result.text:
+                result.text_accu = result.text
+                chars = list(result.text_accu.replace(' ', ''))
+                if chars and result.duration > 0:
+                    t_per_char = result.duration / len(chars)
+                    result.tokens, result.timestamps = chars, [i * t_per_char for i in range(len(chars))]
+
+        result.is_final = True
+        process_time = result.time_complete - task.time_submit
+        rtf = process_time / result.duration if result.duration > 0 else 0
+        logger.info(f"任务完成: {task.task_id[:8]}, 时长={result.duration:.2f}s, 耗时={process_time:.3f}s, RTF={rtf:.3f}")
+        return result
+
     def process(self, task: Task) -> Result:
         """
         处理单个音频任务片段并返回识别结果
@@ -73,11 +101,13 @@ class TaskPipeline:
             # 2. 预处理音频并获取采样点
             samples = process_audio_task(task, result)
 
-            # 空音频或极短音频，跳过推理直接返回
+            # 空音频或极短音频，跳过推理；若为终帧且前面分段已有文本，仍执行最终格式化
             if samples is None:
                 result.time_start, result.time_submit = task.time_start, task.time_submit
                 result.time_complete = time.time()
-                result.is_final = task.is_final
+                if task.is_final:
+                    return self._finalize_result(result, task)
+                result.is_final = False
                 return result
 
             # 3. 执行识别推理
@@ -131,37 +161,7 @@ class TaskPipeline:
             if not task.is_final:
                 return result
 
-            # 任务结束清理与最终格式化
-            raw_text = result.text
-            result.text = self.formatter.format(result.text)
-            result.text_accu = self.formatter.format(result.text_accu)
-            console.print(f'  片段拼接：[purple]{raw_text}', soft_wrap=True)
-            console.print(f'  格式化后：[green]{result.text}\n', soft_wrap=True)
-
-            logger.debug(f'格式调整：{raw_text} --> {result.text}')
-
-            # 将格式化引入的标点同步回 token 序列
-            if result.tokens and result.text_accu:
-                result.tokens, result.timestamps = sync_tokens_from_text(
-                    result.tokens, result.timestamps, result.text_accu
-                )
-            
-            # 如果依然没有 tokens (麦克风跳过了对齐)，则用 text 回退
-            if not result.tokens and result.text:
-                result.text_accu = result.text
-                chars = list(result.text_accu.replace(' ', ''))
-                if chars and result.duration > 0:
-                    t_per_char = result.duration / len(chars)
-                    result.tokens, result.timestamps = chars, [i * t_per_char for i in range(len(chars))]
-            
-            result.is_final = True
-            
-            # 打印统计
-            process_time = result.time_complete - task.time_submit
-            rtf = process_time / result.duration if result.duration > 0 else 0
-            logger.info(f"任务完成: {task.task_id[:8]}, 时长={result.duration:.2f}s, 耗时={process_time:.3f}s, RTF={rtf:.3f}")
-
-            return result
+            return self._finalize_result(result, task)
 
         except Exception as e:
             logger.error(f"推理管线错误: {e}", exc_info=True)

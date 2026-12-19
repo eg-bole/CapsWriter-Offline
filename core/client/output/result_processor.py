@@ -216,8 +216,13 @@ class ResultProcessor:
                 f"时延: {delay:.2f}s"
             )
 
-        # 如果非最终结果，继续等待
+        # 如果非最终结果：推送伪流式预览文字到悬浮胶囊（不打字、不调用 LLM）
         if not message.is_final:
+            preview = (text or '').strip()
+            if preview:
+                indicator = getattr(self.app, 'indicator', None)
+                if indicator is not None and hasattr(indicator, 'update_preview'):
+                    indicator.update_preview(preview)
             return
 
         # 繁体转换

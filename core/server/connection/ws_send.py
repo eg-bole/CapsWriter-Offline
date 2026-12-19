@@ -58,7 +58,10 @@ async def ws_send(app):
             logger.debug(f"发送识别结果，任务ID: {result.task_id}, 文本长度: {len(result.text)}")
 
             if result.type == 'mic':
-                logger.info(f"麦克风识别结果: {result.text}")
+                if result.is_final:
+                    logger.info(f"麦克风识别结果: {result.text}")
+                else:
+                    logger.info(f"麦克风分段预览: {result.text}")
             elif result.type == 'file':
                 if getattr(result, 'error', ''):
                     console.print(f'\n    [bold red]转录出错：{result.error}[/bold red]')

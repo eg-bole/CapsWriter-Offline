@@ -36,6 +36,15 @@ class ServerConfig:
     # os.environ["GGML_VK_DISABLE_COOPMAT"] = "1"   # AMD集显无法加载 GGUF 模型时尝试
     # os.environ["GGML_VK_DISABLE_F16"] = "1"       # 集成显卡解码有误，强制熔断时尝试
 
+    # 麦克风伪流式停顿切段（仅作用于 mic，不影响文件转录）
+    mic_vad_chunking = True          # 启用 5~14s 语间停顿切段与悬浮胶囊实时预览
+    mic_vad_min_duration = 5.0       # 满多少秒后开始检测语间停顿
+    mic_vad_max_duration = 14.0      # 连续不停顿时最长多少秒强制切段（须 <= 30s DML 桶）
+    mic_vad_silence_duration = 0.35  # 连续静音多久视为语间停顿（秒）
+    mic_vad_silence_ratio = 0.22     # 相对静音阈值（帧 RMS <= 95分位峰值 * ratio）
+    mic_vad_abs_silence_rms = 0.008  # 绝对底噪静音上限
+    mic_vad_overlap = 0.5            # 停顿处切段保留的短边界重叠（秒）
+
 
 
 
@@ -133,7 +142,8 @@ class FunASRNanoGGUFArgs:
     n_threads = None            # 线程数，None 表示自动
     similar_threshold = 0.6     # 热词相似度阈值，超过阈值的热词会被传入 llm decoder 的上下文
     max_hotwords = 20           # 传入上下文的热词数量上限
-    dml_pad_to = 30             # 开启 DirectML 加速时，短音频统一填充到指定长度，有加速效果
+    dml_pad_to = 30             # 开启 DirectML 加速时，默认兼容固定长度
+    dml_buckets = (8, 15, 30)   # 开启 DirectML 加速时的多桶固定长度（短句进小桶提速，杜绝 >30s 重编译）
     verbose = False
 
 class Qwen3ASRGGUFArgs:
@@ -153,7 +163,8 @@ class Qwen3ASRGGUFArgs:
     n_ctx = 2048                # 上下文窗口大小
     chunk_size = 80.0           # 分段长度（秒）
     memory_num = 1              # 记忆段数
-    dml_pad_to = 30             # 开启 DirectML 加速时，短音频统一填充到指定长度，有加速效果
+    dml_pad_to = 30             # 开启 DirectML 加速时，默认兼容固定长度
+    dml_buckets = (8, 15, 30)   # 开启 DirectML 加速时的多桶固定长度（短句进小桶提速，杜绝 >30s 重编译）
     verbose = False
 
 

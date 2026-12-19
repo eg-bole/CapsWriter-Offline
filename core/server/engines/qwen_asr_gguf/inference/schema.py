@@ -84,6 +84,7 @@ class ASREngineConfig:
     onnx_provider: str = 'CPU'  # CPU, CUDA, DML, TensorRT
     llm_use_gpu: bool = True
     dml_pad_to: int = 40        # 使用 DirectML 加速 onnx 时，Encoder 填充时长
+    dml_buckets: tuple = (8, 15, 30)  # DirectML 固定分桶时长（秒）
     n_ctx: int = 2048           # 对于 ASR Decoder，每秒音频+文字，约占 20 个 token
     chunk_size: float = 40.0    # 每个片段 40s，对应 800 个 token
     memory_num: int = 1         # 记忆一个片段，转录一个片段，对应 1600 个 token

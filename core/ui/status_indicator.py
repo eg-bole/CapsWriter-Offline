@@ -325,6 +325,7 @@ class StatusIndicator:
         self._error_text: str = ""
         self._error_from_recording: bool = False
         self._role_name: str = ""
+        self._preview_text: str = ""
 
         # 音频音量（单浮点无锁写入，渲染线程做平滑插值）
         self._audio_level: float = 0.0
@@ -406,6 +407,7 @@ class StatusIndicator:
             self._watchdog_at = 0.0
             self._auto_hide_at = 0.0
             self._role_name = ""
+            self._preview_text = ""
             self._error_from_recording = False
 
             if delay <= 0:
@@ -443,6 +445,7 @@ class StatusIndicator:
                 self._auto_hide_at = 0.0
                 self._anchor_monitor = None
                 self._audio_level = 0.0
+                self._preview_text = ""
                 changed = True
         if changed:
             self._notify_ui()
@@ -489,6 +492,7 @@ class StatusIndicator:
                 self._state = IndicatorState.POLISHING
                 clean_role = (role_name or "").strip()
                 self._role_name = "" if clean_role in ("", "默认") else clean_role
+                self._preview_text = ""
                 self._watchdog_at = now + self.POLISHING_TIMEOUT_S
                 self._auto_hide_at = 0.0
                 changed = True
@@ -505,6 +509,7 @@ class StatusIndicator:
                 self._state = IndicatorState.HIDDEN
                 self._watchdog_at = 0.0
                 self._role_name = ""
+                self._preview_text = ""
                 self._anchor_monitor = None
                 changed = True
         if changed:
@@ -522,6 +527,7 @@ class StatusIndicator:
                 self._error_text = (message or "出错了").strip()
                 self._auto_hide_at = now + max(0.5, float(duration))
                 self._watchdog_at = 0.0
+                self._preview_text = ""
                 self._error_from_recording = False
                 changed = True
         if changed:
@@ -539,11 +545,32 @@ class StatusIndicator:
                 self._error_text = "服务已断连"
                 self._auto_hide_at = now + 2.5
                 self._watchdog_at = 0.0
+                self._preview_text = ""
                 self._error_from_recording = False
                 self._audio_level = 0.0
                 changed = True
             elif self._state == IndicatorState.RECORDING_PENDING:
                 self._pending_connected = False
+        if changed:
+            self._notify_ui()
+
+    def update_preview(self, text: str) -> None:
+        """更新录音/识别过程中的伪流式预览字幕（单行尾部滚动）。"""
+        if not self.enabled:
+            return
+        cleaned = " ".join((text or "").replace("\r", " ").replace("\n", " ").split()).strip()
+        if not cleaned:
+            return
+        changed = False
+        with self._lock:
+            if self._state in (
+                IndicatorState.RECORDING_PENDING,
+                IndicatorState.RECORDING,
+                IndicatorState.RECOGNIZING,
+            ):
+                if cleaned != self._preview_text:
+                    self._preview_text = cleaned
+                    changed = True
         if changed:
             self._notify_ui()
 
@@ -714,13 +741,13 @@ class StatusIndicator:
             cur_state = self._state
             if cur_state == IndicatorState.RECORDING_PENDING:
                 # 尚未到达延迟显示时间：先隐藏旧窗口并保持定时器以等待触发
-                snapshot = (cur_state, "", "", self._audio_level)
+                snapshot = (cur_state, "", "", "", self._audio_level)
             elif cur_state == IndicatorState.HIDDEN:
-                snapshot = (cur_state, "", "", 0.0)
+                snapshot = (cur_state, "", "", "", 0.0)
             else:
-                snapshot = (cur_state, self._role_name, self._error_text, self._audio_level)
+                snapshot = (cur_state, self._role_name, self._error_text, self._preview_text, self._audio_level)
 
-        state_val, role_name, error_text, raw_level = snapshot
+        state_val, role_name, error_text, preview_text, raw_level = snapshot
 
         if state_val == IndicatorState.HIDDEN:
             self._stop_timer()
@@ -739,7 +766,7 @@ class StatusIndicator:
             self._smoothed_level = self._smoothed_level * 0.72 + raw_level * 0.28
 
         self._start_timer()
-        self._render_and_present(state_val, role_name, error_text, self._smoothed_level, now)
+        self._render_and_present(state_val, role_name, error_text, self._smoothed_level, now, preview_text=preview_text)
 
     # ------------------------------------------------------------
     # 显示器定位、DPI 获取与 2x 超采样绘制
@@ -799,6 +826,32 @@ class StatusIndicator:
         self._font_cache[pixel_size] = font_obj
         return font_obj
 
+    @staticmethod
+    def _truncate_preview_tail(
+        d_draw: ImageDraw.ImageDraw,
+        text: str,
+        font: ImageFont.FreeTypeFont,
+        max_width: int,
+    ) -> str:
+        """从左截断预览文本，优先保留最新说出的尾部文字并加省略号。"""
+        if not text or max_width <= 0:
+            return ""
+        if d_draw.textbbox((0, 0), text, font=font)[2] <= max_width:
+            return text
+        ellipsis = "…"
+        lo, hi = 1, len(text)
+        best = ellipsis
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            cand = ellipsis + text[-mid:]
+            w = d_draw.textbbox((0, 0), cand, font=font)[2]
+            if w <= max_width:
+                best = cand
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return best
+
     def _build_pill_image(
         self,
         state: IndicatorState,
@@ -807,6 +860,8 @@ class StatusIndicator:
         level: float,
         scale: float,
         now: float,
+        preview_text: str = "",
+        max_preview_width_px: int = 460,
     ) -> Image.Image:
         """使用 2x 超采样绘制抗锯齿半透明胶囊图像"""
         ss = 2
@@ -829,21 +884,46 @@ class StatusIndicator:
         font_px = max(12, int(round(13.5 * s)))
         font = self._get_font(font_px)
 
-        # 测量文字宽高
+        # 测量主标签文字宽高
         dummy = Image.new("RGBA", (1, 1))
         d_draw = ImageDraw.Draw(dummy)
         bbox = d_draw.textbbox((0, 0), label, font=font)
         text_w = bbox[2] - bbox[0]
         text_h = bbox[3] - bbox[1]
 
+        # 伪流式预览字幕（仅录音中/识别中展示）
+        preview_display = ""
+        preview_bbox = (0, 0, 0, 0)
+        preview_w = 0
+        preview_h = 0
+        show_preview = (
+            bool(preview_text)
+            and state in (IndicatorState.RECORDING, IndicatorState.RECOGNIZING)
+        )
+        preview_font = None
+        if show_preview:
+            preview_font = self._get_font(max(11, int(round(12.5 * s))))
+            max_pw = max(int(round(120 * s)), int(round(max_preview_width_px * s)))
+            preview_display = self._truncate_preview_tail(d_draw, preview_text, preview_font, max_pw)
+            if preview_display:
+                preview_bbox = d_draw.textbbox((0, 0), preview_display, font=preview_font)
+                preview_w = preview_bbox[2] - preview_bbox[0]
+                preview_h = preview_bbox[3] - preview_bbox[1]
+            else:
+                show_preview = False
+
         pad_x = int(round(16 * s))
         icon_size = int(round(14 * s))
         icon_gap = int(round(9 * s))
         bars_w = int(round(24 * s)) if state == IndicatorState.RECORDING else 0
         bars_gap = int(round(10 * s)) if state == IndicatorState.RECORDING else 0
+        div_gap = int(round(11 * s)) if show_preview else 0
+        div_w = max(1, int(round(1.0 * s))) if show_preview else 0
+        preview_total_w = (div_gap + div_w + div_gap + preview_w) if show_preview else 0
 
-        pill_w = pad_x * 2 + icon_size + icon_gap + text_w + bars_gap + bars_w
-        pill_h = max(int(round(36 * s)), text_h + int(round(16 * s)))
+        pill_w = pad_x * 2 + icon_size + icon_gap + text_w + bars_gap + bars_w + preview_total_w
+        content_h = max(text_h, preview_h)
+        pill_h = max(int(round(36 * s)), content_h + int(round(16 * s)))
         shadow_pad = int(round(8 * s))
 
         canvas_w = pill_w + shadow_pad * 2
@@ -946,6 +1026,19 @@ class StatusIndicator:
                     fill=(255, 105, 97, 235),
                 )
 
+        # 6. 右侧伪流式实时预览字幕
+        if show_preview and preview_font is not None:
+            div_x = x0 + pad_x + icon_size + icon_gap + text_w + bars_gap + bars_w + div_gap
+            div_h = int(round(15 * s))
+            draw.line(
+                [div_x, cy - div_h / 2.0, div_x, cy + div_h / 2.0],
+                fill=(255, 255, 255, 52),
+                width=div_w,
+            )
+            px = div_x + div_w + div_gap - preview_bbox[0]
+            py = cy - preview_h / 2.0 - preview_bbox[1]
+            draw.text((px, py), preview_display, font=preview_font, fill=(214, 219, 228, 240))
+
         target_w = max(1, canvas_w // ss)
         target_h = max(1, canvas_h // ss)
         return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
@@ -957,6 +1050,7 @@ class StatusIndicator:
         error_text: str,
         level: float,
         now: float,
+        preview_text: str = "",
     ) -> None:
         """渲染图像并通过 UpdateLayeredWindow 呈现到屏幕"""
         hwnd = self._hwnd
@@ -964,10 +1058,21 @@ class StatusIndicator:
             return
 
         work_rect, scale = self._get_monitor_rect_and_scale()
-        img = self._build_pill_image(state, role_name, error_text, level, scale, now)
+        left, top, right, bottom = work_rect
+        work_logical_w = max(320.0, (right - left) / scale)
+        max_preview_logical = int(min(540.0, max(180.0, work_logical_w * 0.48)))
+        img = self._build_pill_image(
+            state,
+            role_name,
+            error_text,
+            level,
+            scale,
+            now,
+            preview_text=preview_text,
+            max_preview_width_px=max_preview_logical,
+        )
         w, h = img.size
 
-        left, top, right, bottom = work_rect
         margin_px = int(round(self.margin * scale))
         shadow_pad_px = int(round(8 * scale))
 

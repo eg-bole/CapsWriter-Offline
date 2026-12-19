@@ -42,6 +42,7 @@ class QwenASREngine:
             backend_path=backend_path,
             onnx_provider=config.onnx_provider,
             dml_pad_to=config.dml_pad_to,
+            dml_buckets=getattr(config, 'dml_buckets', (8, 15, 30)),
             verbose=self.verbose
         )
 
