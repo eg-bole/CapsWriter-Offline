@@ -292,11 +292,9 @@ class AudioStreamManager:
             # 停止旧流
             self._close_stream()
 
-            # 重载 PortAudio，更新设备列表
+            # 重载 PortAudio，更新设备列表（不调用 dlclose 避免 CFFI 回调悬空指针）
             try:
                 sd._terminate()
-                sd._ffi.dlclose(sd._lib)
-                sd._lib = sd._ffi.dlopen(sd._libname)
                 sd._initialize()
             except Exception as e:
                 logger.warning(f"重载 PortAudio 时发生警告: {e}")

@@ -33,6 +33,24 @@ _theme = Theme({
 console = Console(highlight=False, soft_wrap=True, theme=_theme)
 
 
+def is_websocket_open(ws: Any) -> bool:
+    """兼容 websockets 旧版 (.closed) 与 14+/16+ (.state) 的连接状态检测。"""
+    if ws is None:
+        return False
+    state = getattr(ws, 'state', None)
+    if state is not None:
+        state_name = getattr(state, 'name', None)
+        if isinstance(state_name, str):
+            return state_name == 'OPEN'
+        if isinstance(state, int):
+            return state == 1
+        return False
+    closed = getattr(ws, 'closed', None)
+    if isinstance(closed, bool):
+        return not closed
+    return False
+
+
 @dataclass
 class ClientState:
     """
@@ -83,7 +101,7 @@ class ClientState:
         ws = self.websocket
         if ws is not None:
             try:
-                if not ws.closed and self.app and self.app.loop and self.app.loop.is_running():
+                if is_websocket_open(ws) and self.app and self.app.loop and self.app.loop.is_running():
                     asyncio.run_coroutine_threadsafe(ws.close(), self.app.loop)
             except Exception:
                 pass
@@ -135,12 +153,7 @@ class ClientState:
     @property
     def is_connected(self) -> bool:
         """检查 WebSocket 是否已连接"""
-        if self.websocket is None:
-            return False
-        try:
-            return not self.websocket.closed
-        except AttributeError:
-            return self.websocket is not None
+        return is_websocket_open(self.websocket)
     
     def register_audio_file(self, task_id: str, file_path: Path) -> None:
         """

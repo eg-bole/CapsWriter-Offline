@@ -12,7 +12,7 @@ import time
 from typing import TYPE_CHECKING, Optional
 
 from config_client import ClientConfig as Config
-from core.client.state import console
+from core.client.state import console, is_websocket_open
 from core.protocol import RecognitionMessage
 
 from core.client.output.text_output import TextOutput
@@ -187,6 +187,22 @@ class ResultProcessor:
             return
 
 
+        # 服务端识别异常回帧处理（不再让客户端干等超时）
+        err_msg = getattr(message, 'error', '')
+        if err_msg:
+            logger.error(f"服务端识别异常 (task_id={message.task_id}): {err_msg}")
+            console.print(f'    [bold red]服务端识别出错：{err_msg}[/bold red]\n')
+            unused_path = self.state.pop_audio_file(message.task_id)
+            if unused_path and unused_path.exists():
+                try:
+                    unused_path.unlink()
+                except Exception:
+                    pass
+            indicator = getattr(self.app, 'indicator', None)
+            if indicator is not None:
+                indicator.on_error("识别出错，请查看服务端日志", duration=2.8)
+            return
+
         # 使用 text 字段（简单拼接结果，用于语音输入）
         text = message.text
         original_text = text  # 保存原始识别结果
@@ -338,9 +354,6 @@ class ResultProcessor:
     def _cleanup(self) -> None:
         """清理资源"""
         if self.state.websocket is not None:
-            try:
-                if self.state.websocket.closed:
-                    self.state.websocket = None
-                    logger.debug("WebSocket 连接已清理")
-            except Exception:
+            if not is_websocket_open(self.state.websocket):
                 self.state.websocket = None
+                logger.debug("WebSocket 连接已清理")

@@ -39,7 +39,15 @@ class RecognizerWorker:
         self._is_running = False
 
     def _setup_environment(self):
-        """配置运行环境 (输入接管、信号处理、资源回收)"""
+        """配置运行环境 (控制台编码兜底、输入接管、信号处理、资源回收)"""
+        # 控制台编码兜底：保持原有 encoding（GBK 中文不乱码），无法编码的字符退化为 '?'
+        for _stream in (sys.stdout, sys.stderr):
+            try:
+                if _stream is not None and hasattr(_stream, 'reconfigure'):
+                    _stream.reconfigure(errors='replace')
+            except Exception:
+                pass
+
         if self.stdin_fn is not None:
             try:
                 sys.stdin = os.fdopen(self.stdin_fn)

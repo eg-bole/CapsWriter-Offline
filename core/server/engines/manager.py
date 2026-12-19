@@ -16,6 +16,24 @@ class ManagedAlignerProxy(BaseAlignEngine):
         self.timeout = timeout_sec
         self.last_active = time.time()
         self.is_processing = False
+        self._dml_unload_skipped_logged = False
+
+    @staticmethod
+    def _is_shared_dml_risk() -> bool:
+        """检测对齐引擎与主 ASR 引擎是否同时使用 DML（卸载可能破坏共享 IDMLDevice）。"""
+        try:
+            from config_server import ServerConfig, Qwen3ASRGGUFArgs, FunASRNanoGGUFArgs, ForceAlignerGGUFArgs
+            align_prov = str(getattr(ForceAlignerGGUFArgs, 'onnx_provider', '')).upper()
+            if align_prov != 'DML':
+                return False
+            model_type = str(getattr(ServerConfig, 'model_type', '')).lower()
+            if model_type == 'qwen_asr':
+                return str(getattr(Qwen3ASRGGUFArgs, 'onnx_provider', '')).upper() == 'DML'
+            if model_type == 'fun_asr_nano':
+                return str(getattr(FunASRNanoGGUFArgs, 'onnx_provider', '')).upper() == 'DML'
+            return False
+        except Exception:
+            return False
 
     def align(self, audio, text, **kwargs):
         # 1. 懒加载
@@ -35,6 +53,12 @@ class ManagedAlignerProxy(BaseAlignEngine):
     def check_idle(self):
         """ 闲置检查：由外部循环在空闲时调用 """
         if self.timeout <= 0 or self.is_processing or self.engine is None:
+            return
+
+        if self._is_shared_dml_risk():
+            if not self._dml_unload_skipped_logged:
+                logger.info("🚩 [AlignerProxy] 检测到 ASR 与对齐引擎共用 DML，已跳过闲置自动卸载以避免 0xC0000005 崩溃")
+                self._dml_unload_skipped_logged = True
             return
 
         idle_time = time.time() - self.last_active

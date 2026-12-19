@@ -45,6 +45,14 @@ class CapsWriterClient:
     管理的外部接口简洁：start()。
     """
     def __init__(self):
+        # 控制台编码兜底：保留原有 encoding，仅对无法编码的字符（如 Emoji）替换为 '?'
+        for _stream in (sys.stdout, sys.stderr):
+            try:
+                if _stream is not None and hasattr(_stream, 'reconfigure'):
+                    _stream.reconfigure(errors='replace')
+            except Exception:
+                pass
+
         # 确保正确的工作目录
         self.base_dir = Path(__file__).parents[2]
         os.chdir(self.base_dir)

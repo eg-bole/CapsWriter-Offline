@@ -9,10 +9,13 @@
 """
 
 from collections import OrderedDict, deque
+import copy
 from multiprocessing import Queue
 from multiprocessing.managers import ListProxy
 import queue
+import time
 from .pipeline import TaskPipeline
+from ..schema import Result
 from ..state import WorkerState
 from .gpu_boost import GpuBoostManager
 from . import logger
@@ -132,9 +135,25 @@ class TaskHandler:
         self.gpu_boost.handle_command(task)
 
     def handle_audio_task(self, task):
-        """处理音频识别任务。"""
-        result = self.pipeline.process(task)
-        self.queue_out.put(result)
+        """处理音频识别任务（推理异常时回传 error 终帧，避免客户端无限等待）。"""
+        try:
+            result = self.pipeline.process(task)
+            result.error = ''
+        except Exception as e:
+            err_msg = f"{type(e).__name__}: {e}"
+            logger.error(f"任务执行出错 (task_id={task.task_id[:8]}): {err_msg}", exc_info=True)
+            session = self.state.sessions.get(task.task_id)
+            if session is not None:
+                result = session.result
+            else:
+                result = Result(task_id=task.task_id, socket_id=task.socket_id, type=task.type)
+            result.time_start = task.time_start
+            result.time_submit = task.time_submit
+            result.time_complete = time.time()
+            result.is_final = True
+            result.error = err_msg
+
+        self.queue_out.put(copy.deepcopy(result))
         if result.is_final:
             self.state.sessions.pop(task.task_id, None)
 

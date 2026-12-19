@@ -128,8 +128,9 @@ class AudioRecorder:
                         self.state.register_audio_file(self.task_id, file_path)
                         logger.debug(f"创建音频文件: {file_path}")
                     
-                    # 获取音频数据
+                    # 获取音频数据（合并阈值前的缓存与当前越阈块，避免丢首字 50ms）
                     if self._cache:
+                        self._cache.append(task['data'])
                         data = np.concatenate(self._cache)
                         self._cache.clear()
                     else:

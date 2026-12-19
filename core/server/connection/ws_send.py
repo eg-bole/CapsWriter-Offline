@@ -39,7 +39,8 @@ async def ws_send(app):
                 text=result.text,
                 text_accu=result.text_accu,
                 tokens=result.tokens,
-                timestamps=result.timestamps
+                timestamps=result.timestamps,
+                error=getattr(result, 'error', ''),
             )
 
             # 获得 socket
@@ -59,11 +60,15 @@ async def ws_send(app):
             if result.type == 'mic':
                 logger.info(f"麦克风识别结果: {result.text}")
             elif result.type == 'file':
-                console.print(f'    转录进度：{result.duration:.2f}s', end='\r')
-                logger.debug(f"文件转录进度: {result.duration:.2f}s")
-                if result.is_final:
-                    console.print('\n    [green]转录完成')
-                    logger.info(f"文件转录完成，任务ID: {result.task_id}, 总时长: {result.duration:.2f}s")
+                if getattr(result, 'error', ''):
+                    console.print(f'\n    [bold red]转录出错：{result.error}[/bold red]')
+                    logger.error(f"文件转录出错，任务ID: {result.task_id}, 错误: {result.error}")
+                else:
+                    console.print(f'    转录进度：{result.duration:.2f}s', end='\r')
+                    logger.debug(f"文件转录进度: {result.duration:.2f}s")
+                    if result.is_final:
+                        console.print('\n    [green]转录完成')
+                        logger.info(f"文件转录完成，任务ID: {result.task_id}, 总时长: {result.duration:.2f}s")
 
         except Exception as e:
             logger.error(f"发送结果时发生错误: {e}", exc_info=True)
