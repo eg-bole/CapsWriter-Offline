@@ -94,6 +94,14 @@ class ClientConfig:
     udp_control_port = 6018         # UDP 控制监听端口
 
 
+# 本地覆盖配置（已加入 .gitignore，可选）：可在 config_client_local.py 中定义 apply(ns)
+try:
+    from config_client_local import apply as _apply_local_client_config
+    _apply_local_client_config(globals())
+except ImportError:
+    pass
+
+
 # 快捷键配置说明
 r"""
 快捷键配置字段说明：

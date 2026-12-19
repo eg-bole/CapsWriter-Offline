@@ -7,10 +7,12 @@ LLM 角色加载器
 3. 错误处理和验证
 """
 
+import importlib.util
 import sys
 from pathlib import Path
 from typing import Dict
 from .llm_role_config import RoleConfig
+from core.tools.env_loader import resolve_provider_api_key
 
 
 class RoleLoader:
@@ -22,8 +24,20 @@ class RoleLoader:
         self.llm_dir = Path(BASE_DIR) / 'LLM'
         self.load_all_roles()
 
-    def register_role(self, module_name: str, module) -> str:
-        """从模块注册角色
+    def _load_local_override_module(self, stem: str):
+        """加载可选的 LLM/<stem>.local.py 本地覆盖文件（已在 .gitignore 中忽略）。"""
+        local_path = self.llm_dir / f"{stem}.local.py"
+        if not local_path.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location(f"LLM_local_{stem}", local_path)
+        if spec is None or spec.loader is None:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def register_role(self, module_name: str, module, local_module=None) -> str:
+        """从模块注册角色（可选叠加 *.local.py 覆盖与 .env API Key 解析）
 
         Returns:
             角色名称
@@ -38,9 +52,18 @@ class RoleLoader:
             # 如果模块（角色脚本）里定义了这个变量，就读取它
             if hasattr(module, f.name):
                 config[f.name] = getattr(module, f.name)
-            # 否则不设置，让 RoleConfig 自动使用 dataclass 的默认值
+            # 若存在同名 *.local.py 本地覆盖文件，优先覆盖
+            if local_module is not None and hasattr(local_module, f.name):
+                config[f.name] = getattr(local_module, f.name)
 
-        # 2. 创建 RoleConfig 对象
+        # 2. 解析环境变量 / .env 中的 API Key（避免真实 Key 进入 git 仓库）
+        config['api_key'] = resolve_provider_api_key(
+            provider=config.get('provider', ''),
+            raw_key=config.get('api_key', ''),
+            base_dir=self.llm_dir.parent,
+        )
+
+        # 3. 创建 RoleConfig 对象
         role_config = RoleConfig(**config)
 
         # 空字符串和「默认」都表示默认角色
@@ -56,7 +79,7 @@ class RoleLoader:
         errors = []
 
         for file_path in sorted(self.llm_dir.glob('*.py')):
-            if file_path.name == '__init__.py':
+            if file_path.name == '__init__.py' or file_path.name.endswith('.local.py'):
                 continue
 
             try:
@@ -66,6 +89,7 @@ class RoleLoader:
                     del sys.modules[module_name]
 
                 module = __import__(module_name, fromlist=[''])
+                local_module = self._load_local_override_module(file_path.stem)
 
                 if not hasattr(module, 'provider') or not hasattr(module, 'model'):
                     errors.append({
@@ -75,7 +99,7 @@ class RoleLoader:
                     })
                     continue
 
-                self.register_role(module_name, module)
+                self.register_role(module_name, module, local_module=local_module)
 
             except SyntaxError as e:
                 errors.append({
@@ -100,17 +124,24 @@ class RoleLoader:
             if file_path.suffix != '.py' or file_path.name == '__init__.py':
                 return False, "不是角色文件"
 
+            if file_path.name.endswith('.local.py'):
+                base_stem = file_path.name[:-len('.local.py')]
+                file_path = file_path.with_name(f"{base_stem}.py")
+                if not file_path.exists():
+                    return False, f"未找到对应的基础角色文件: {file_path.name}"
+
             module_name = f"LLM.{file_path.stem}"
 
             if module_name in sys.modules:
                 del sys.modules[module_name]
 
             module = __import__(module_name, fromlist=[''])
+            local_module = self._load_local_override_module(file_path.stem)
 
             if not hasattr(module, 'provider') or not hasattr(module, 'model'):
                 return False, "缺少必需字段"
 
-            self.register_role(module_name, module)
+            self.register_role(module_name, module, local_module=local_module)
 
             return True, None
 

@@ -1,8 +1,8 @@
 [project]
 name = "capswriter-offline"
 version = "2.5.0a0"
-description = "CapsWriter-Offline 离线语音输入工具"
-requires-python = ">=3.14"
+description = "CapsWriter-Offline 增强版（悬浮状态胶囊 + 屏幕上下文感知 + 稳定性修复）"
+requires-python = ">=3.13,<3.15"
 
 dependencies = [
     # ASR 核心
@@ -53,7 +53,25 @@ dependencies = [
     "psutil",
 ]
 
+[project.optional-dependencies]
+screen-context = [
+    "rapidocr-onnxruntime",
+    "uiautomation",
+    "opencv-python-headless",
+]
+
 [dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
 build = [
     "pyinstaller",
 ]
+
+[tool.uv]
+# 避免 rapidocr-onnxruntime 引入的 CPU 版 onnxruntime 覆盖 onnxruntime-directml
+exclude-dependencies = ["onnxruntime"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

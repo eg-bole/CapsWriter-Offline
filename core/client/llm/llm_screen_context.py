@@ -358,43 +358,35 @@ class ScreenContextManager:
         try:
             _ensure_numpy_core_compat()
             import onnxruntime as ort  # type: ignore
-            import rapidocr_onnxruntime.utils as ru  # type: ignore
             from rapidocr_onnxruntime import RapidOCR  # type: ignore
 
             t0 = time.perf_counter()
             avail = set(ort.get_available_providers())
             use_dml = "DmlExecutionProvider" in avail
+            backend = "CPU"
 
             if use_dml:
-                def _dml_ort_init(sess_self, config):
-                    sess_opt = ru.SessionOptions()
-                    sess_opt.log_severity_level = 4
-                    sess_opt.enable_cpu_mem_arena = False
-                    sess_opt.graph_optimization_level = ru.GraphOptimizationLevel.ORT_ENABLE_ALL
-                    sess_self._verify_model(config["model_path"])
-                    eps = [
-                        ("DmlExecutionProvider", {"device_id": 0}),
-                        ("CPUExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"}),
-                    ]
-                    try:
-                        sess_self.session = ru.InferenceSession(
-                            config["model_path"], sess_options=sess_opt, providers=eps
-                        )
-                    except Exception:
-                        sess_self.session = ru.InferenceSession(
-                            config["model_path"],
-                            sess_options=sess_opt,
-                            providers=[("CPUExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"})],
-                        )
+                try:
+                    self._ocr_engine = RapidOCR(
+                        use_det=True,
+                        use_cls=False,
+                        use_rec=True,
+                        det_use_dml=True,
+                        rec_use_dml=True,
+                    )
+                    backend = "DirectML(GPU)"
+                except Exception as dml_err:
+                    logger.debug(f"[屏幕上下文] RapidOCR DirectML 初始化失败，回退 CPU: {dml_err}")
+                    self._ocr_engine = None
 
-                ru.OrtInferSession.__init__ = _dml_ort_init
+            if self._ocr_engine is None:
+                try:
+                    self._ocr_engine = RapidOCR(use_det=True, use_cls=False, use_rec=True)
+                except TypeError:
+                    self._ocr_engine = RapidOCR(use_angle_cls=False)
+                backend = "CPU"
 
-            try:
-                self._ocr_engine = RapidOCR(use_det=True, use_cls=False, use_rec=True)
-            except TypeError:
-                self._ocr_engine = RapidOCR(use_angle_cls=False)
             cost = (time.perf_counter() - t0) * 1000
-            backend = "DirectML(GPU)" if use_dml else "CPU"
             logger.info(f"[屏幕上下文] RapidOCR 引擎初始化完成 ({cost:.0f}ms, backend={backend})")
             return self._ocr_engine
         except Exception as e:

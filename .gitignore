@@ -188,3 +188,10 @@ release
 *.exe
 
 models/**/*.cfg
+
+# --- 独立源码运行本地覆盖与密钥（绝不入库）---
+config_server_local.py
+config_client_local.py
+LLM/*.local.py
+extra_libs/
+!tests/test_*.py

@@ -79,13 +79,28 @@ CapsWriter 的特别之处在于追求：
 - 高度自定义的热词系统
 
 
-## 🎬 快速开始
+## 🎬 快速开始（`uv` 源码运行）
 
-1.  **准备环境**：确保安装了 [VC++ 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)。若要使用文件转录功能，还需安装 [ffmpeg](https://ffmpeg.org/download.html) 并确保其在系统 PATH 中。
-2.  **下载解压**：下载 [Latest Release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/latest) 里的软件本体，再到 [Models Release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models) 下载模型压缩包，将模型解压，放入 `models` 文件夹中对应模型的文件夹里。
-3.  **启动服务**：双击 `start_server.exe`，**它会自动最小化到托盘菜单**。
-4.  **启动听写**：双击 `start_client.exe`，**它会自动最小化到托盘菜单**。
-5.  **开始录音**：按住 `CapsLock键` 或 `鼠标侧键X2` 就可以说话了！
+```powershell
+# 1. 安装依赖（Python 3.13 + DirectML + 屏幕上下文 OCR + 测试工具）
+uv sync --python 3.13 --extra screen-context --group dev
+
+# 2. 配置本地密钥（可选，启用 LLM 润色时使用，.env 已加入 .gitignore）
+Copy-Item .env.example .env
+
+# 3. 运行服务端与客户端
+uv run python start_server.py
+uv run python start_client.py
+
+# 4. 运行回归测试
+uv run pytest -v
+```
+
+- **本机配置覆盖（不入库）**：可创建 `config_server_local.py`、`config_client_local.py`（定义 `apply(ns)`）或 `LLM/<角色名>.local.py`，覆盖本机模型后端与开关而保持仓库干净。
+- **Windows 开机静默自启**：运行 `scripts/install_autostart_task.ps1 -StartNow` 注册最高权限计划任务，自动调用 `.venv\Scripts\python.exe` 静默拉起服务端与客户端。
+- **模型与 `llama.cpp` DLL**：将 ASR 模型放入 `models/`，将对应版本 `llama.cpp` Vulkan DLL 放入 `core/server/engines/llama/bin/`（两者均已被 `.gitignore` 忽略）。
+
+> 原版打包版说明：确保已安装 [VC++ 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist) 与 [ffmpeg](https://ffmpeg.org/download.html)，双击 `start_server.exe` / `start_client.exe` 即可。
 
 
 ## ⚙️ 个性化配置

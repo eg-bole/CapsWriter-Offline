@@ -174,3 +174,11 @@ class ForceAlignerGGUFArgs:
     n_ctx = 4096                # 上下文窗口大小
     dml_pad_to = 30             # 开启 DirectML 加速时，短音频统一填充到指定长度，有加速效果
 
+
+# 本地覆盖配置（已加入 .gitignore，可选）：可在 config_server_local.py 中定义 apply(ns)
+try:
+    from config_server_local import apply as _apply_local_server_config
+    _apply_local_server_config(globals())
+except ImportError:
+    pass
+
